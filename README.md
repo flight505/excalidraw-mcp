@@ -90,12 +90,32 @@ edits and break the loop.
 
 ## External editors
 
-- **VS Code Excalidraw extension** — works out of the box. Open the same
-  `.excalidraw` file. Edits surface as `userChanges` on the next
-  `get_scene` and the mutation discipline kicks in automatically.
-- **Obsidian Excalidraw plugin** — needs the `.excalidraw.md` envelope
-  adapter (frontmatter + `# Excalidraw Data` section). Deferred; tracked
-  as Phase 5 in `plan.md`.
+The server picks the file format from the extension:
+
+- `*.excalidraw` → raw Excalidraw JSON. Native to VS Code's Excalidraw
+  extension, the desktop Excalidraw app, and excalidraw.com.
+- `*.excalidraw.md` → Obsidian Excalidraw plugin envelope (YAML
+  frontmatter + `# Drawing` section with a fenced JSON block).
+
+```bash
+# Point the server at a file inside an Obsidian vault:
+pnpm dev -- --file ~/Vaults/Notes/diagrams/system.excalidraw.md
+```
+
+The Phase 4 mechanical loop validates both formats:
+
+```bash
+cd packages/server
+pnpm exec tsx src/loop-validation.ts             # .excalidraw
+pnpm exec tsx src/loop-validation.ts --obsidian  # .excalidraw.md
+```
+
+Both report `7/7 passed`.
+
+**Caveat:** the Obsidian envelope is round-trip tested but not yet
+driven inside the actual Obsidian Excalidraw plugin. The plugin's
+optional LZ-style "compressed-json" format isn't supported — keep
+drawings in the plain JSON form until that's added.
 
 ## Sonic Phase 8.5 (sketch, not built)
 

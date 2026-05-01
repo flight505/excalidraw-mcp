@@ -15,13 +15,15 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseScene, detectFormat } from './file-format.js';
 import { startServer } from './index.js';
 
 type Result = { name: string; ok: boolean; detail?: string };
 
 async function main() {
+  const filename = process.argv[2] === '--obsidian' ? 'scene.excalidraw.md' : 'scene.excalidraw';
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'excalidraw-mcp-loop-'));
-  const filePath = path.join(tmpDir, 'scene.excalidraw');
+  const filePath = path.join(tmpDir, filename);
   const running = await startServer({ filePath, port: 0 });
   const base = running.http.url;
   const results: Result[] = [];
@@ -194,10 +196,20 @@ async function mutateFileExternally(
   filePath: string,
   mutate: (data: { elements: Array<Record<string, unknown>> }) => void,
 ): Promise<void> {
+  // External edit simulation must respect whichever envelope is on disk —
+  // an Obsidian-side edit ships back through the same .excalidraw.md
+  // shell, not raw JSON.
   const raw = await fs.readFile(filePath, 'utf8');
-  const data = JSON.parse(raw);
+  const format = detectFormat(filePath);
+  const data = parseScene(raw, format) as unknown as { elements: Array<Record<string, unknown>> };
+  if (!data) throw new Error(`could not parse ${filePath}`);
   mutate(data);
-  await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf8');
+  const { serialize } = await import('./file-format.js');
+  await fs.writeFile(
+    filePath,
+    serialize(data as never, format),
+    'utf8',
+  );
 }
 
 function countTypes(elements: Array<{ type: string; isDeleted?: boolean }>): Record<string, number> {

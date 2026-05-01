@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
-import path from 'node:path';
 import { diffSceneIds } from './diff.js';
+import { detectFormat, readScene, serialize, writeScene } from './file-format.js';
 import { EMPTY_SCENE, type ExcalidrawScene, type WriteOrigin } from './types.js';
 
 // Single scene per server instance (locked decision #4). The store is the
@@ -29,14 +29,15 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
   }
 
   async init(): Promise<void> {
-    await fs.mkdir(path.dirname(this.filePath), { recursive: true });
-    try {
-      const raw = await fs.readFile(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as ExcalidrawScene;
+    const parsed = await readScene(this.filePath);
+    if (parsed) {
       this.scene = normalize(parsed);
       this.lastClaudeScene = clone(this.scene);
-    } catch (err: unknown) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      // Prime the fingerprint with whatever's already on disk so chokidar's
+      // initial event (if any) is recognized as our own state, not a user
+      // edit.
+      this.lastWrittenJson = serialize(this.scene, detectFormat(this.filePath));
+    } else {
       await this.flushToDisk();
     }
   }
@@ -87,14 +88,13 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
       return;
     }
     if (raw === this.lastWrittenJson) return; // our own echo
-    let parsed: ExcalidrawScene;
-    try {
-      parsed = normalize(JSON.parse(raw) as ExcalidrawScene);
-    } catch {
-      // Mid-write file or corrupted JSON — ignore; chokidar will fire
-      // again once the writer finishes.
+    const parsedRaw = await readScene(this.filePath);
+    if (!parsedRaw) {
+      // Mid-write file or corrupted contents — ignore; chokidar will
+      // fire again once the writer finishes.
       return;
     }
+    const parsed = normalize(parsedRaw);
     const ids = diffSceneIds(this.scene, parsed);
     if (ids.length === 0) return;
     for (const id of ids) this.pendingUserChanges.add(id);
@@ -103,9 +103,8 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
   }
 
   private async flushToDisk(): Promise<void> {
-    const json = JSON.stringify(this.scene, null, 2);
-    this.lastWrittenJson = json;
-    await fs.writeFile(this.filePath, json, 'utf8');
+    const content = await writeScene(this.filePath, this.scene);
+    this.lastWrittenJson = content;
   }
 }
 
