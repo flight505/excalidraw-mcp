@@ -8,3 +8,5 @@ dist
 *.tsbuildinfo
 *.excalidraw
 !packages/renderer/public/*.excalidraw
+.playwright-mcp/
+*.png

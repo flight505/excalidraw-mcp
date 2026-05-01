@@ -129,15 +129,15 @@ function Badge({ connected, claudeActive }: { connected: boolean; claudeActive: 
     <div
       style={{
         position: 'absolute',
-        top: 12,
-        right: 12,
+        bottom: 12,
+        left: 12,
         padding: '6px 12px',
         borderRadius: 999,
         background: 'rgba(255,255,255,0.92)',
         boxShadow: '0 1px 4px rgba(0,0,0,0.08)',
         font: '12px system-ui',
         color,
-        zIndex: 10,
+        zIndex: 1000,
         pointerEvents: 'none',
       }}
     >
