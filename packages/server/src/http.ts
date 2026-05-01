@@ -1,0 +1,85 @@
+import { serve, type ServerType } from '@hono/node-server';
+import { Hono } from 'hono';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { IncomingMessage } from 'node:http';
+import type { SceneStore } from './scene.js';
+import type { ExcalidrawScene } from './types.js';
+
+export type HttpServer = {
+  port: number;
+  url: string;
+  close: () => Promise<void>;
+};
+
+export async function startHttpServer(store: SceneStore, port = 0): Promise<HttpServer> {
+  const app = new Hono();
+
+  app.get('/health', (c) => c.json({ ok: true }));
+
+  // GET /scene — returns scene + userChanges, then clears the buffer.
+  app.get('/scene', (c) => {
+    const snapshot = store.consumeSnapshot();
+    return c.json(snapshot);
+  });
+
+  // PUT /scene — full replace. Default origin is "user" (renderer-style
+  // edit); MCP bridge passes ?origin=claude on its writes.
+  app.put('/scene', async (c) => {
+    const origin = c.req.query('origin') === 'claude' ? 'claude' : 'user';
+    const body = (await c.req.json()) as ExcalidrawScene;
+    await store.setScene(body, origin);
+    return c.json({ ok: true });
+  });
+
+  const server: ServerType = serve({ fetch: app.fetch, port });
+  await once(server, 'listening');
+  const address = server.address();
+  const boundPort = typeof address === 'object' && address ? address.port : port;
+
+  // WebSocket upgrade is handled by attaching a `ws` server to the same
+  // underlying http.Server that Hono's node adapter created. This keeps a
+  // single port and avoids a separate ws process.
+  const wss = new WebSocketServer({ noServer: true });
+  const sockets = new Set<WebSocket>();
+
+  server.on('upgrade', (req: IncomingMessage, socket, head) => {
+    if (!req.url || !req.url.startsWith('/ws')) {
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      sockets.add(ws);
+      ws.on('close', () => sockets.delete(ws));
+      // Send the current scene so the client doesn't need a separate fetch.
+      ws.send(JSON.stringify({ type: 'scene', scene: store.getScene() }));
+    });
+  });
+
+  const onSceneChanged = (evt: { origin: 'claude' | 'user'; userChanges: string[] }) => {
+    const payload = JSON.stringify({
+      type: 'scene',
+      scene: store.getScene(),
+      origin: evt.origin,
+      userChanges: evt.userChanges,
+    });
+    for (const ws of sockets) {
+      if (ws.readyState === ws.OPEN) ws.send(payload);
+    }
+  };
+  store.on('changed', onSceneChanged);
+
+  return {
+    port: boundPort,
+    url: `http://localhost:${boundPort}`,
+    async close() {
+      store.off('changed', onSceneChanged);
+      for (const ws of sockets) ws.close();
+      wss.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+function once(emitter: { once: (ev: string, fn: () => void) => void }, event: string): Promise<void> {
+  return new Promise((resolve) => emitter.once(event, () => resolve()));
+}
