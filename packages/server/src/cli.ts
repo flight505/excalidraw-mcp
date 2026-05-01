@@ -62,9 +62,14 @@ async function main() {
   }
 
   const running = await startServer({ filePath: path.resolve(filePath), port });
-  process.stdout.write(
-    `excalidraw-mcp listening on ${running.http.url}\n  scene: ${running.store.filePath}\n`,
-  );
+  const lines = [
+    `excalidraw-mcp listening on ${running.http.url}`,
+    `  scene:    ${running.store.filePath}`,
+    running.http.renderer.mounted
+      ? `  renderer: ${running.http.url}/render/`
+      : `  renderer: ${running.http.renderer.reason}`,
+  ];
+  process.stdout.write(lines.join('\n') + '\n');
 
   const shutdown = async () => {
     await running.stop();
@@ -86,7 +91,16 @@ async function ensureServer(opts: { filePath: string; port: number }): Promise<s
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   // stderr only — stdout is the MCP transport.
-  process.stderr.write(`excalidraw-mcp: spawned in-process server at ${running.http.url}\n`);
+  const rendererLine = running.http.renderer.mounted
+    ? `  renderer: ${running.http.url}/render/`
+    : `  renderer: ${running.http.renderer.reason}`;
+  process.stderr.write(
+    [
+      `excalidraw-mcp: spawned in-process server at ${running.http.url}`,
+      `  scene:    ${running.store.filePath}`,
+      rendererLine,
+    ].join('\n') + '\n',
+  );
   return running.http.url;
 }
 

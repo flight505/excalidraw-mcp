@@ -17,18 +17,26 @@ pnpm build
 
 ## Run
 
-Two-process dev mode (server + Vite renderer):
+After `pnpm bootstrap` (which builds both packages), the server serves
+the built renderer itself at `/render/` — no second process needed:
+
+```bash
+pnpm bootstrap                                  # one-time build + print desktop config
+pnpm server                                     # node packages/server/dist/cli.js
+# server:   http://localhost:3333
+# renderer: http://localhost:3333/render/
+```
+
+If you wired the bridge into Claude Desktop, the renderer is already
+served by the bridge's in-process server — just open
+`http://localhost:3333/render/`.
+
+Hot-reload dev mode (live edits to renderer code, Vite proxy + HMR):
 
 ```bash
 pnpm dev:all
-# server: http://localhost:3333
-# renderer: http://localhost:5173
-```
-
-Or just the server, if you only want the MCP bridge:
-
-```bash
-pnpm dev
+# server:   http://localhost:3333
+# renderer: http://localhost:5173        ← Vite dev with HMR
 ```
 
 ## Wire into Claude Code / Claude Desktop

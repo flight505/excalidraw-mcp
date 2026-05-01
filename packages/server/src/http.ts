@@ -2,6 +2,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import { Hono } from 'hono';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { IncomingMessage } from 'node:http';
+import { mountRenderer, type RenderMountStatus } from './render-static.js';
 import type { SceneStore } from './scene.js';
 import type { ExcalidrawScene } from './types.js';
 import {
@@ -20,11 +21,13 @@ import {
 export type HttpServer = {
   port: number;
   url: string;
+  renderer: RenderMountStatus;
   close: () => Promise<void>;
 };
 
 export async function startHttpServer(store: SceneStore, port = 0): Promise<HttpServer> {
   const app = new Hono();
+  const renderer = await mountRenderer(app);
 
   app.get('/health', (c) => c.json({ ok: true }));
 
@@ -121,6 +124,7 @@ export async function startHttpServer(store: SceneStore, port = 0): Promise<Http
   return {
     port: boundPort,
     url: `http://localhost:${boundPort}`,
+    renderer,
     async close() {
       store.off('changed', onSceneChanged);
       for (const ws of sockets) ws.close();

@@ -101,6 +101,20 @@ try {
   });
   const id = call.result?.structuredContent?.id ?? JSON.parse(call.result?.content?.[0]?.text ?? '{}').id;
   ok('tools/call add_node round-trips with id', typeof id === 'string' && id.length > 8, id);
+
+  // Bridge spawned an in-process server on `port`; check the renderer is
+  // mounted there. If the renderer dist is missing the server still
+  // starts but reports the reason in stderr.
+  const indexRes = await fetch(`http://localhost:${port}/render/`);
+  const indexHtml = await indexRes.text();
+  ok('GET /render/ returns built index.html', indexRes.status === 200 && indexHtml.includes('<title>excalidraw-mcp renderer</title>'), `${indexRes.status}`);
+  const assetMatch = indexHtml.match(/\/render\/assets\/[A-Za-z0-9_.-]+\.js/);
+  if (assetMatch) {
+    const assetRes = await fetch(`http://localhost:${port}${assetMatch[0]}`);
+    ok('built JS asset loads from /render/assets/', assetRes.status === 200 && (assetRes.headers.get('content-type') ?? '').startsWith('text/javascript'), `${assetRes.status} ${assetRes.headers.get('content-type')}`);
+  } else {
+    ok('built JS asset loads from /render/assets/', false, 'no /render/assets/* reference in index.html');
+  }
 } finally {
   child.kill('SIGTERM');
 }

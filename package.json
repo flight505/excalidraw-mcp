@@ -15,7 +15,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
     "format": "prettier --write .",
-    "bootstrap": "pnpm --filter @excalidraw-mcp/server build && node scripts/print-desktop-config.mjs",
+    "bootstrap": "pnpm -r build && node scripts/print-desktop-config.mjs",
     "verify-bridge": "pnpm --filter @excalidraw-mcp/server build && node scripts/verify-bridge.mjs"
   },
   "devDependencies": {
