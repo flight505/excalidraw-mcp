@@ -18,9 +18,11 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
   // is reported as a userChange.
   private lastClaudeScene: ExcalidrawScene = clone(EMPTY_SCENE);
   private pendingUserChanges = new Set<string>();
-  // Set briefly when *we* write the file, so the file watcher's resulting
-  // event doesn't loop back as a phantom user edit.
-  private suppressFileEventUntil = 0;
+  // Fingerprint of the most recent JSON we wrote to disk. When chokidar
+  // fires for our own write, the file content matches this and we drop
+  // the event. Earlier we used a time window; rapid back-to-back Claude
+  // writes could swallow a real user edit caught inside that window.
+  private lastWrittenJson = '';
 
   constructor(public readonly filePath: string) {
     super();
@@ -76,15 +78,15 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
 
   // Called by the file watcher. Distinct from setScene() because we need
   // to re-read the file ourselves and we must ignore the watcher event
-  // we triggered with our own write.
+  // we triggered with our own write — done by content match, not time.
   async onExternalFileChange(): Promise<void> {
-    if (Date.now() < this.suppressFileEventUntil) return;
     let raw: string;
     try {
       raw = await fs.readFile(this.filePath, 'utf8');
     } catch {
       return;
     }
+    if (raw === this.lastWrittenJson) return; // our own echo
     let parsed: ExcalidrawScene;
     try {
       parsed = normalize(JSON.parse(raw) as ExcalidrawScene);
@@ -101,9 +103,8 @@ export class SceneStore extends EventEmitter<SceneStoreEvents> {
   }
 
   private async flushToDisk(): Promise<void> {
-    // Suppress watcher echo for ~750ms — covers fs delays on macOS.
-    this.suppressFileEventUntil = Date.now() + 750;
     const json = JSON.stringify(this.scene, null, 2);
+    this.lastWrittenJson = json;
     await fs.writeFile(this.filePath, json, 'utf8');
   }
 }
