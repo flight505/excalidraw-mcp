@@ -1,0 +1,135 @@
+# excalidraw-mcp
+
+An MCP server that lets Claude co-build Excalidraw diagrams with you in real
+time. The server owns a `.excalidraw` file on disk; any tool that reads that
+file becomes a valid renderer — a hosted Vite app, VS Code's Excalidraw
+extension, or (with the Phase 5 adapter) Obsidian.
+
+The motivating loop: speak (or type) → boxes and arrows appear → drag one →
+keep speaking → the agent respects what you moved.
+
+## Install
+
+```bash
+pnpm install
+pnpm build
+```
+
+## Run
+
+Two-process dev mode (server + Vite renderer):
+
+```bash
+pnpm dev:all
+# server: http://localhost:3333
+# renderer: http://localhost:5173
+```
+
+Or just the server, if you only want the MCP bridge:
+
+```bash
+pnpm dev
+```
+
+## Wire into Claude Code
+
+```bash
+claude mcp add excalidraw -- npx -y excalidraw-mcp mcp-stdio --port 3333
+```
+
+`mcp-stdio` reuses the running server on `--port`; if nothing is listening it
+spins one up in-process so a single `claude mcp add` line is all you need.
+
+## Tools
+
+| Tool | Returns | Notes |
+|---|---|---|
+| `get_scene` | `{scene, userChanges}` | Reading clears `userChanges` |
+| `add_node` | `{id}` | `{label, type, role, position?, size?, ...}`. Auto-positions |
+| `add_arrow` | `{id}` | `{from_id, to_id, label?, strokeColor?}`. Elbow-routed |
+| `update_node` | `{ok, skipped?}` | Refuses ids in `userChanges` unless `force: true` |
+| `remove` | `{ok, skipped?}` | Same protection |
+| `apply_ops` | `{results[]}` | Batch any of the above in one round trip |
+
+## Validate the loop
+
+```bash
+cd packages/server && pnpm exec tsx src/loop-validation.ts
+```
+
+Drives the exact mechanical loop from `plan.md` §"Phase 4" against an
+in-process server. Should report `7/7 passed`.
+
+## How the architecture hangs together
+
+Three load-bearing decisions (from `plan.md`):
+
+1. **Local Node server, not a Cloudflare Worker.** Local file access requires
+   a local server; that's what makes the file pluggable as a canvas.
+2. **The `.excalidraw` file is the canvas protocol, not WebSocket.** Any tool
+   that reads the file becomes a renderer for free.
+3. **One always-on HTTP server; MCP is a thin stdio bridge.** Server is the
+   single source of truth. The bridge translates MCP frames to HTTP calls.
+
+### Mutation discipline (the brainstorm-loop UX)
+
+`update_node` and `remove` refuse to touch ids that appear in `userChanges`
+unless the caller passes `force: true`. `userChanges` is the set of element
+ids the user has touched (via the renderer or any external editor) since
+the last Claude write. The buffer clears the moment Claude reads it via
+`get_scene`. This is the single most important UX detail in the project —
+it's what makes the loop feel collaborative instead of stomp-y.
+
+### File-watcher echo suppression
+
+When the server writes the `.excalidraw` file, chokidar fires a change
+event for that very write. We suppress it by content fingerprint (compare
+the freshly-read file to the JSON we just wrote), not by time window —
+back-to-back Claude writes inside a time window can swallow real user
+edits and break the loop.
+
+## External editors
+
+- **VS Code Excalidraw extension** — works out of the box. Open the same
+  `.excalidraw` file. Edits surface as `userChanges` on the next
+  `get_scene` and the mutation discipline kicks in automatically.
+- **Obsidian Excalidraw plugin** — needs the `.excalidraw.md` envelope
+  adapter (frontmatter + `# Excalidraw Data` section). Deferred; tracked
+  as Phase 5 in `plan.md`.
+
+## Sonic Phase 8.5 (sketch, not built)
+
+Sonic's voice agent will reach this server through Sonic's own MCP client,
+not the Anthropic Connector. Two integration shapes are open:
+
+- **Server runs always-on**, Sonic spawns the bridge via `mcp-stdio` per
+  conversation. Lowest latency; same as Claude Code today.
+- **Sonic spawns the server** with a configurable `--file` pointing at a
+  user-chosen vault path. Cleaner lifecycle; one process per session.
+
+Either way the contract is: file path in, MCP tools out. Nothing in this
+repo encodes Sonic-specific behaviour.
+
+## Repo layout
+
+```
+packages/
+  server/           HTTP+WS service, MCP stdio bridge, scene store, diff engine
+    src/
+      cli.ts        excalidraw-mcp serve|mcp-stdio
+      scene.ts      single source of truth + lastClaudeScene snapshot
+      diff.ts       id-based, version-aware diff
+      watcher.ts    chokidar wrapper
+      http.ts       Hono routes + WS upgrade on the same port
+      mcp.ts        @modelcontextprotocol/sdk tool registrations
+      tools.ts      add_node / add_arrow / update_node / remove / apply_ops
+      arrows.ts     edge calc + elbow routing (ported from excalidraw-skills)
+      colors.ts     palette by role
+      elements.ts   Excalidraw element factories (rect, ellipse, text, arrow)
+      layout.ts     auto-position when caller doesn't supply one
+      loop-validation.ts  Phase 4 mechanical proof
+  renderer/         Vite + React, embeds @excalidraw/excalidraw
+    src/App.tsx     WS subscribe → updateScene; debounced PUT on edit
+```
+
+See `plan.md` for the full project spec.
