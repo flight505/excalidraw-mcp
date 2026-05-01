@@ -54,11 +54,25 @@ spins one up in-process so a single `claude mcp add` line is all you need.
 ## Validate the loop
 
 ```bash
-cd packages/server && pnpm exec tsx src/loop-validation.ts
+# Mechanical loop (no browser): apply_ops, file edit → userChanges,
+# Claude write preserves dragged position, mutation discipline, …
+cd packages/server
+pnpm exec tsx src/loop-validation.ts             # .excalidraw       → 7/7
+pnpm exec tsx src/loop-validation.ts --obsidian  # .excalidraw.md    → 7/7
+
+# Renderer canvas drag (headless Chromium):
+pnpm dev:all                                     # in another terminal
+cd packages/renderer
+pnpm exec playwright install chromium            # one-time
+pnpm test:canvas-drag                            # → 5/5
 ```
 
-Drives the exact mechanical loop from `plan.md` §"Phase 4" against an
-in-process server. Should report `7/7 passed`.
+The canvas drag test seeds a known-position rectangle via the HTTP tool
+API, opens the renderer in headless Chromium, dispatches a real pointer
+drag on the Excalidraw canvas, and asserts the server's scene reflects
+the gesture (Δx/Δy within tolerance, dragged id appears in
+`userChanges`). Closes the gap between Phase 3's static checks and the
+actual user-edit path.
 
 ## How the architecture hangs together
 
