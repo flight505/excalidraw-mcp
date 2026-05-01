@@ -1,9 +1,9 @@
 import type { ExcalidrawElement, ExcalidrawScene } from './types.js';
 
-// Identity-by-id diff. Returns the set of element IDs that differ between
-// `prev` and `next` — added, removed, or version-changed. Tradeoff (per
-// plan): rename/restructure loses identity; that's acceptable for the v1
-// brainstorm UX where edits are drag/delete/add rather than restructure.
+// Identity-by-id diff. Returns the set of element IDs that differ
+// between `prev` and `next` — added, removed, or content-changed.
+// Tradeoff (per plan): rename/restructure loses identity; acceptable
+// for the v1 brainstorm UX where edits are drag/delete/add.
 export function diffSceneIds(prev: ExcalidrawScene, next: ExcalidrawScene): string[] {
   const prevById = new Map<string, ExcalidrawElement>();
   for (const el of prev.elements) prevById.set(el.id, el);
@@ -27,11 +27,35 @@ export function diffSceneIds(prev: ExcalidrawScene, next: ExcalidrawScene): stri
   return changed;
 }
 
+// Volatile fields Excalidraw bumps on its own internal bookkeeping —
+// crucially, on every `updateScene()` echo, even when the user didn't
+// touch a thing. Comparing these as a change signal is what made
+// `userChanges` flag every Claude write that round-tripped through the
+// renderer (the bug you hit: 109 entries reported, only 2 real edits).
+const VOLATILE_KEYS = new Set([
+  'version',
+  'versionNonce',
+  'updated',
+  'seed',
+]);
+
 function elementChanged(a: ExcalidrawElement, b: ExcalidrawElement): boolean {
-  // Excalidraw bumps `version` on any mutation. Prefer that signal.
-  if (typeof a.version === 'number' && typeof b.version === 'number') {
-    return a.version !== b.version;
-  }
-  // Fallback: compare a few load-bearing geometry fields.
-  return a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height;
+  return stableJson(a) !== stableJson(b);
+}
+
+// Deterministic JSON: drops VOLATILE_KEYS at every depth, sorts object
+// keys so two semantically-identical elements always serialize the same
+// way. Used as a content fingerprint, not for storage.
+export function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_key, v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const out: Record<string, unknown> = {};
+      for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+        if (VOLATILE_KEYS.has(k)) continue;
+        out[k] = (v as Record<string, unknown>)[k];
+      }
+      return out;
+    }
+    return v;
+  });
 }
