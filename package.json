@@ -14,7 +14,9 @@
     "server": "pnpm --filter @excalidraw-mcp/server start",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "bootstrap": "pnpm --filter @excalidraw-mcp/server build && node scripts/print-desktop-config.mjs",
+    "verify-bridge": "pnpm --filter @excalidraw-mcp/server build && node scripts/verify-bridge.mjs"
   },
   "devDependencies": {
     "prettier": "^3.3.3",

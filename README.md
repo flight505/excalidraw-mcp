@@ -31,14 +31,37 @@ Or just the server, if you only want the MCP bridge:
 pnpm dev
 ```
 
-## Wire into Claude Code
+## Wire into Claude Code / Claude Desktop
 
 ```bash
-claude mcp add excalidraw -- npx -y excalidraw-mcp mcp-stdio --port 3333
+# build + print a Claude Desktop config snippet (absolute paths resolved
+# against the current checkout, custom scene path optional):
+pnpm bootstrap
+pnpm bootstrap -- --file ~/Vaults/Notes/diagrams/system.excalidraw.md
+
+# end-to-end MCP handshake check (initialize, tools/list, tools/call,
+# zero non-JSON bytes on stdout):
+pnpm verify-bridge
 ```
 
-`mcp-stdio` reuses the running server on `--port`; if nothing is listening it
-spins one up in-process so a single `claude mcp add` line is all you need.
+Drop the `excalidraw` entry under `mcpServers` in
+`~/Library/Application Support/Claude/claude_desktop_config.json`,
+then relaunch Claude Desktop.
+
+For Claude Code, the equivalent:
+
+```bash
+claude mcp add excalidraw -- node packages/server/dist/cli.js mcp-stdio --port 3333
+```
+
+**Don't run the bridge through `pnpm exec`** — pnpm's wrappers can leak
+shell text onto stdout, which silently breaks the MCP stdio transport
+(client hangs for 60s on initialize, then cancels). `node dist/cli.js`
+keeps stdout pristine; `pnpm verify-bridge` regression-tests this on
+every server change.
+
+`mcp-stdio` reuses the running server on `--port`; if nothing is
+listening it spins one up in-process.
 
 ## Tools
 
