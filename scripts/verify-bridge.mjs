@@ -88,7 +88,7 @@ try {
 
   const list = await send('tools/list', {});
   const tools = (list.result?.tools ?? []).map((t) => t.name).sort();
-  const expected = ['add_arrow', 'add_node', 'apply_ops', 'get_scene', 'remove', 'update_node'];
+  const expected = ['add_arrow', 'add_node', 'apply_ops', 'get_scene', 'remove', 'render_png', 'update_node'];
   ok(
     'tools/list returns the v1 tool catalogue',
     JSON.stringify(tools) === JSON.stringify(expected),
@@ -101,6 +101,22 @@ try {
   });
   const id = call.result?.structuredContent?.id ?? JSON.parse(call.result?.content?.[0]?.text ?? '{}').id;
   ok('tools/call add_node round-trips with id', typeof id === 'string' && id.length > 8, id);
+
+  // render_png: must return one image content block, not text. This is
+  // what makes Claude actually *see* the diagram on subsequent turns.
+  const png = await send('tools/call', { name: 'render_png', arguments: {} });
+  const blocks = png.result?.content ?? [];
+  const img = blocks.find((b) => b.type === 'image');
+  ok(
+    'render_png returns an image content block (not text)',
+    blocks.length === 1 &&
+      img?.type === 'image' &&
+      img?.mimeType === 'image/png' &&
+      typeof img?.data === 'string' &&
+      img.data.length > 1000 &&
+      png.result?.isError !== true,
+    img ? `${img.mimeType}, ${img.data.length} chars` : 'no image block',
+  );
 
   // Bridge spawned an in-process server on `port`; check the renderer is
   // mounted there. If the renderer dist is missing the server still

@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import { mountRenderer, type RenderMountStatus } from './render-static.js';
+import { captureScene, shutdownScreenshot } from './screenshot.js';
 import type { SceneStore } from './scene.js';
 import type { ExcalidrawScene } from './types.js';
 import {
@@ -84,6 +85,28 @@ export async function startHttpServer(store: SceneStore, port = 0): Promise<Http
     return c.json(result);
   });
 
+  // PNG screenshot of the rendered scene. The endpoint determines the
+  // renderer base URL from the incoming request — works whether the
+  // server is bound to localhost or a custom port.
+  app.post('/tools/render_png', async (c) => {
+    const baseUrl = new URL(c.req.url).origin;
+    const body = (await c.req.json().catch(() => ({}))) as {
+      viewport?: { width: number; height: number };
+      fit?: boolean;
+    };
+    try {
+      const result = await captureScene({
+        baseUrl,
+        viewport: body.viewport,
+        fit: body.fit,
+      });
+      return c.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: `render_png failed: ${message}` }, 500);
+    }
+  });
+
   const server: ServerType = serve({ fetch: app.fetch, port });
   await once(server, 'listening');
   const address = server.address();
@@ -129,6 +152,7 @@ export async function startHttpServer(store: SceneStore, port = 0): Promise<Http
       store.off('changed', onSceneChanged);
       for (const ws of sockets) ws.close();
       wss.close();
+      await shutdownScreenshot();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

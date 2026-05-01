@@ -81,6 +81,7 @@ listening it spins one up in-process.
 | `update_node` | `{ok, skipped?}` | Refuses ids in `userChanges` unless `force: true` |
 | `remove` | `{ok, skipped?}` | Same protection |
 | `apply_ops` | `{results[]}` | Batch any of the above in one round trip |
+| `render_png` | `image` content block | PNG screenshot of the rendered scene. Use this after writes to *see* what you produced — judge layout, overlaps, alignment — instead of reasoning from coordinates. Cold ~1.3s, warm ~330ms. |
 
 ## Validate the loop
 

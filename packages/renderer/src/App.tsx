@@ -114,6 +114,10 @@ export function App() {
       <Excalidraw
         excalidrawAPI={(api) => {
           apiRef.current = api as unknown as ExcalidrawAPI;
+          // Expose for the server-side screenshot tool. The render_png
+          // path drives the canvas via Playwright and needs to call
+          // scrollToContent to fit the diagram before snapshotting.
+          (window as unknown as { excalidrawAPI?: unknown }).excalidrawAPI = api;
         }}
         onChange={handleChange as never}
       />

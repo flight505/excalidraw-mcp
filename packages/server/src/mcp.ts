@@ -136,6 +136,54 @@ export async function startMcpBridge(config: BridgeConfig): Promise<void> {
     async (args) => json(await post('/tools/apply_ops', args)),
   );
 
+  server.registerTool(
+    'render_png',
+    {
+      description:
+        'Render the current scene to a PNG and return it as an image content block. Use this after writes to *see* the diagram you produced — judge layout, overlaps, alignment, label legibility — instead of reasoning from coordinates alone. Fits-to-content by default.',
+      inputSchema: {
+        viewport: z
+          .object({ width: z.number().int().min(400).max(4096), height: z.number().int().min(300).max(4096) })
+          .optional()
+          .describe('Screenshot viewport. Defaults to 1600×1100. Increase for very large scenes.'),
+        fit: z
+          .boolean()
+          .optional()
+          .describe('Auto-fit to scene content (default true). Set false to capture the canvas at its current zoom/scroll.'),
+      },
+    },
+    async (args) => {
+      const result = (await post('/tools/render_png', args ?? {})) as {
+        data?: string;
+        mimeType?: 'image/png';
+        width?: number;
+        height?: number;
+        elements?: number;
+        error?: string;
+      };
+      if (result.error || !result.data) {
+        return {
+          content: [{ type: 'text' as const, text: result.error ?? 'render_png returned no data' }],
+          isError: true,
+        };
+      }
+      return {
+        content: [
+          {
+            type: 'image' as const,
+            data: result.data,
+            mimeType: result.mimeType ?? 'image/png',
+          },
+        ],
+        structuredContent: {
+          width: result.width,
+          height: result.height,
+          elements: result.elements,
+        },
+      };
+    },
+  );
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
