@@ -6,3 +6,5 @@ dist
 .env.local
 .scene/
 *.tsbuildinfo
+*.excalidraw
+!packages/renderer/public/*.excalidraw
