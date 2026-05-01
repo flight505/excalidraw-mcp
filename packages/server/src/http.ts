@@ -4,6 +4,18 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { SceneStore } from './scene.js';
 import type { ExcalidrawScene } from './types.js';
+import {
+  addArrowOp,
+  addNodeOp,
+  applyOpsOp,
+  removeOp,
+  updateNodeOp,
+  type AddArrowInput,
+  type AddNodeInput,
+  type ApplyOp,
+  type RemoveInput,
+  type UpdateNodeInput,
+} from './tools.js';
 
 export type HttpServer = {
   port: number;
@@ -29,6 +41,44 @@ export async function startHttpServer(store: SceneStore, port = 0): Promise<Http
     const body = (await c.req.json()) as ExcalidrawScene;
     await store.setScene(body, origin);
     return c.json({ ok: true });
+  });
+
+  // High-level tool endpoints. All apply Claude-origin writes — these
+  // endpoints are the surface that the MCP bridge translates into.
+  app.post('/tools/add_node', async (c) => {
+    const input = (await c.req.json()) as AddNodeInput;
+    const { scene, result } = addNodeOp(store.getScene(), input);
+    await store.setScene(scene, 'claude');
+    return c.json(result);
+  });
+
+  app.post('/tools/add_arrow', async (c) => {
+    const input = (await c.req.json()) as AddArrowInput;
+    const { scene, result, error } = addArrowOp(store.getScene(), input);
+    if (error) return c.json({ error }, 400);
+    await store.setScene(scene, 'claude');
+    return c.json(result);
+  });
+
+  app.post('/tools/update_node', async (c) => {
+    const input = (await c.req.json()) as UpdateNodeInput;
+    const { scene, result } = updateNodeOp(store.getScene(), store, input);
+    if (result.ok) await store.setScene(scene, 'claude');
+    return c.json(result);
+  });
+
+  app.post('/tools/remove', async (c) => {
+    const input = (await c.req.json()) as RemoveInput;
+    const { scene, result } = removeOp(store.getScene(), store, input);
+    if (result.ok) await store.setScene(scene, 'claude');
+    return c.json(result);
+  });
+
+  app.post('/tools/apply_ops', async (c) => {
+    const input = (await c.req.json()) as { ops: ApplyOp[] };
+    const { scene, result } = applyOpsOp(store.getScene(), store, input.ops);
+    await store.setScene(scene, 'claude');
+    return c.json(result);
   });
 
   const server: ServerType = serve({ fetch: app.fetch, port });

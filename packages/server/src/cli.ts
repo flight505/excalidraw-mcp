@@ -52,9 +52,13 @@ async function main() {
   }
 
   if (command === 'mcp-stdio') {
-    // Phase 2 wires this up. Keep it stubbed so the binary stays usable.
-    process.stderr.write('mcp-stdio: not implemented yet (Phase 2)\n');
-    process.exit(2);
+    // Try a running server first; auto-start one in-process if nothing is
+    // there. Either way the MCP bridge talks HTTP to a single source of
+    // truth — matching the architecture decision.
+    const baseUrl = await ensureServer({ filePath: path.resolve(filePath), port });
+    const { startMcpBridge } = await import('./mcp.js');
+    await startMcpBridge({ baseUrl });
+    return;
   }
 
   const running = await startServer({ filePath: path.resolve(filePath), port });
@@ -68,6 +72,31 @@ async function main() {
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+async function ensureServer(opts: { filePath: string; port: number }): Promise<string> {
+  const candidate = `http://localhost:${opts.port}`;
+  if (await isServerUp(candidate)) return candidate;
+  const running = await startServer(opts);
+  // The MCP bridge runs in the same process; let SIGTERM tear both down.
+  const shutdown = async () => {
+    await running.stop();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  // stderr only — stdout is the MCP transport.
+  process.stderr.write(`excalidraw-mcp: spawned in-process server at ${running.http.url}\n`);
+  return running.http.url;
+}
+
+async function isServerUp(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(500) });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 main().catch((err) => {
